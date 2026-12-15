@@ -1,4 +1,5 @@
 import logging
+import re
 import uuid
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
@@ -29,6 +30,106 @@ from feast.utils import (
 from feast.value_type import ValueType
 
 DEFAULT_ENTITY_DF_EVENT_TIMESTAMP_COL = "event_timestamp"
+
+
+_SQL_IDENTIFIER_FORBIDDEN_CHARS = ('"', "'", "`", ";", "\\", "\x00", "\n", "\r")
+_SQL_IDENTIFIER_FORBIDDEN_SEQUENCES = ("--", "/*", "*/")
+
+_PLAIN_SQL_IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_$]*$")
+
+
+def assert_safe_column_name(name: Optional[str], context: str = "column") -> None:
+    """Reject column identifiers that contain SQL metacharacters.
+
+    Lenient, dialect-agnostic check meant for the remote offline server
+    boundary: it rejects quote and statement/comment characters, while still
+    allowing ordinary names (including names with spaces, which are legal for
+    stores that quote identifiers).
+
+    ``None`` is allowed (e.g. an omitted ``created_timestamp_column``).
+    """
+    if name is None:
+        return
+    if not isinstance(name, str):
+        raise ValueError(f"Invalid {context}: expected a string, got {type(name)!r}")
+    if any(ch in name for ch in _SQL_IDENTIFIER_FORBIDDEN_CHARS) or any(
+        seq in name for seq in _SQL_IDENTIFIER_FORBIDDEN_SEQUENCES
+    ):
+        raise ValueError(f"Invalid {context} identifier: {name!r}")
+
+
+def assert_safe_column_names(
+    names: Optional[List[Optional[str]]], context: str = "column"
+) -> None:
+    """Apply :func:`assert_safe_column_name` to every name in a list."""
+    if names is None:
+        return
+    if not isinstance(names, (list, tuple)):
+        raise ValueError(f"Invalid {context}: expected a list, got {type(names)!r}")
+    for name in names:
+        assert_safe_column_name(name, context=context)
+
+
+def assert_plain_identifier(name: Optional[str], context: str = "column") -> None:
+    """Validate that an identifier is a plain, unquoted SQL identifier.
+
+    Used by offline stores that interpolate column names into SQL *without*
+    quoting (Redshift, Trino, Athena, Spark). Those engines only accept plain
+    identifiers unquoted, so this rejects unexpected values without changing
+    behaviour for legitimate inputs.
+    """
+    if name is None:
+        return
+    if not isinstance(name, str) or not _PLAIN_SQL_IDENTIFIER_RE.match(name):
+        raise ValueError(
+            f"Invalid {context} identifier: {name!r}. Only letters, digits, "
+            "underscore and '$' are allowed, and it may not start with a digit."
+        )
+
+
+def assert_plain_pull_columns(
+    join_key_columns: Optional[List[str]] = None,
+    feature_name_columns: Optional[List[str]] = None,
+    timestamp_field: Optional[str] = None,
+    created_timestamp_column: Optional[str] = None,
+) -> None:
+    """Validate the column parameters of ``pull_*_from_table_or_query``.
+
+    For offline stores that interpolate column names into SQL without quoting
+    (Redshift, Trino, Athena, Spark). Rejects anything that is not a plain
+    identifier.
+    """
+    for name in join_key_columns or []:
+        assert_plain_identifier(name, context="join_key_columns")
+    for name in feature_name_columns or []:
+        assert_plain_identifier(name, context="feature_name_columns")
+    assert_plain_identifier(timestamp_field, context="timestamp_field")
+    assert_plain_identifier(
+        created_timestamp_column, context="created_timestamp_column"
+    )
+
+
+def quote_sql_identifier(name: str, quote_char: str = '"') -> str:
+    """Quote a SQL identifier, escaping the quote character.
+
+    For double-quote dialects (PostgreSQL, Snowflake, ClickHouse, ...) the
+    embedded quote is doubled, which is the ANSI SQL escaping that
+    ``psycopg.sql.Identifier`` also performs. For backtick dialects (BigQuery,
+    Couchbase N1QL) embedded backticks and backslashes are rejected, since they
+    cannot be represented inside a backtick-quoted identifier.
+
+    This ensures a column name is always rendered as a single identifier,
+    whatever characters it contains.
+    """
+    if not isinstance(name, str) or "\x00" in name:
+        raise ValueError(f"Invalid SQL identifier: {name!r}")
+    if quote_char == "`":
+        if "`" in name or "\\" in name:
+            raise ValueError(f"Invalid identifier for backtick quoting: {name!r}")
+        return f"`{name}`"
+    if quote_char != '"':
+        raise ValueError(f"Unsupported quote character: {quote_char!r}")
+    return quote_char + name.replace(quote_char, quote_char * 2) + quote_char
 
 
 def infer_event_timestamp_from_entity_df(entity_schema: Dict[str, np.dtype]) -> str:
@@ -385,7 +486,7 @@ def get_timestamp_filter_sql(
     def quote_column_if_needed(column: Optional[str]) -> Optional[str]:
         if not column or not quote_fields:
             return column
-        return f'"{column}"'
+        return quote_sql_identifier(column)
 
     def format_casted_ts(val: Union[str, datetime]) -> str:
         if isinstance(val, datetime):

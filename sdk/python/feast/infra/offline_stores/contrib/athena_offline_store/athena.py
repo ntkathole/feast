@@ -82,6 +82,13 @@ class AthenaOfflineStore(OfflineStore):
         assert isinstance(config.offline_store, AthenaOfflineStoreConfig)
         assert isinstance(data_source, AthenaSource)
 
+        offline_utils.assert_plain_pull_columns(
+            join_key_columns,
+            feature_name_columns,
+            timestamp_field,
+            created_timestamp_column,
+        )
+
         from_expression = data_source.get_table_query_string(config)
 
         partition_by_join_key_string = ", ".join(join_key_columns)
@@ -140,6 +147,14 @@ class AthenaOfflineStore(OfflineStore):
     ) -> RetrievalJob:
         assert isinstance(config.offline_store, AthenaOfflineStoreConfig)
         assert isinstance(data_source, AthenaSource)
+
+        offline_utils.assert_plain_pull_columns(
+            join_key_columns,
+            feature_name_columns,
+            timestamp_field,
+            created_timestamp_column,
+        )
+
         from_expression = data_source.get_table_query_string(config)
 
         timestamp_fields = [timestamp_field]

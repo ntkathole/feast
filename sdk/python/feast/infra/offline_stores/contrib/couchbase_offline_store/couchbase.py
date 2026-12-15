@@ -116,7 +116,7 @@ class CouchbaseColumnarOfflineStore(OfflineStore):
                 SELECT {a_field_string},
                 ROW_NUMBER() OVER({partition_by_join_key_string} ORDER BY {timestamp_desc_string}) AS _feast_row
                 FROM {from_expression} a
-                WHERE a.{timestamp_field} BETWEEN '{start_date_normalized}' AND '{end_date_normalized}'
+                WHERE a.{_escape_column(timestamp_field)} BETWEEN '{start_date_normalized}' AND '{end_date_normalized}'
             ) b
             WHERE _feast_row = 1
             """
@@ -253,7 +253,8 @@ class CouchbaseColumnarOfflineStore(OfflineStore):
         if created_timestamp_column:
             timestamp_fields.append(created_timestamp_column)
         field_string = ", ".join(
-            join_key_columns + feature_name_columns + timestamp_fields
+            _escape_column(c)
+            for c in join_key_columns + feature_name_columns + timestamp_fields
         )
         start_date_normalized = (
             f"`{normalize_timestamp(start_date)}`" if start_date else None
@@ -262,7 +263,7 @@ class CouchbaseColumnarOfflineStore(OfflineStore):
         timestamp_filter = get_timestamp_filter_sql(
             start_date_normalized,
             end_date_normalized,
-            timestamp_field,
+            _escape_column(timestamp_field),
             cast_style="raw",
             quote_fields=False,
         )
@@ -469,8 +470,12 @@ def _get_entity_df_event_timestamp_range(
 
 
 def _escape_column(column: str) -> str:
-    """Wrap column names in backticks to handle reserved words."""
-    return f"`{column}`"
+    """Wrap column names in backticks to handle reserved words.
+
+    Rejects embedded backticks/backslashes so the column name is rendered
+    as a single identifier.
+    """
+    return offline_utils.quote_sql_identifier(column, quote_char="`")
 
 
 def _append_alias(field_names: List[str], alias: str) -> List[str]:

@@ -114,7 +114,7 @@ def test_pull_latest_from_table_or_query_partition_pruning(mock_get_bigquery_cli
     )
     actual_query = retrieval_job.to_sql()
     assert (
-        "event_timestamp BETWEEN TIMESTAMP('2021-01-01T00:00:00+00:00') AND TIMESTAMP('2021-01-02T00:00:00+00:00')"
+        "`event_timestamp` BETWEEN TIMESTAMP('2021-01-01T00:00:00+00:00') AND TIMESTAMP('2021-01-02T00:00:00+00:00')"
         in actual_query
     )
     assert "partition_date >= '2021-01-01'" in actual_query
@@ -147,7 +147,7 @@ def test_pull_all_from_table_or_query_partition_pruning(mock_get_bigquery_client
     )
     actual_query = retrieval_job.to_sql()
     assert (
-        "event_timestamp BETWEEN TIMESTAMP('2021-01-01T00:00:00+00:00') AND TIMESTAMP('2021-01-02T00:00:00+00:00')"
+        "`event_timestamp` BETWEEN TIMESTAMP('2021-01-01T00:00:00+00:00') AND TIMESTAMP('2021-01-02T00:00:00+00:00')"
         in actual_query
     )
     assert "partition_date >= '2021-01-01'" in actual_query
@@ -181,7 +181,7 @@ def test_pull_latest_date_type_timestamp_field(mock_get_bigquery_client):
     )
     actual_query = retrieval_job.to_sql()
     assert (
-        "event_date BETWEEN DATE('2021-01-01') AND DATE('2021-01-02')" in actual_query
+        "`event_date` BETWEEN DATE('2021-01-01') AND DATE('2021-01-02')" in actual_query
     )
     assert "TIMESTAMP(" not in actual_query
 
@@ -212,7 +212,7 @@ def test_pull_all_date_type_timestamp_field(mock_get_bigquery_client):
     )
     actual_query = retrieval_job.to_sql()
     assert (
-        "event_date BETWEEN DATE('2021-01-01') AND DATE('2021-01-02')" in actual_query
+        "`event_date` BETWEEN DATE('2021-01-01') AND DATE('2021-01-02')" in actual_query
     )
     assert "TIMESTAMP(" not in actual_query
 

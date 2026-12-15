@@ -166,11 +166,12 @@ class BigQueryOfflineStore(OfflineStore):
         timestamps = [timestamp_field]
         if created_timestamp_column:
             timestamps.append(created_timestamp_column)
-        timestamp_desc_string = " DESC, ".join(timestamps) + " DESC"
+        escaped_timestamps = BigQueryOfflineStore._escape_query_columns(timestamps)
+        timestamp_desc_string = " DESC, ".join(escaped_timestamps) + " DESC"
         field_string = ", ".join(
             BigQueryOfflineStore._escape_query_columns(join_key_columns)
             + BigQueryOfflineStore._escape_query_columns(feature_name_columns)
-            + timestamps
+            + escaped_timestamps
         )
         project_id = (
             config.offline_store.billing_project_id or config.offline_store.project_id
@@ -187,7 +188,7 @@ class BigQueryOfflineStore(OfflineStore):
         timestamp_filter = get_timestamp_filter_sql(
             start_date,
             end_date,
-            timestamp_field,
+            BigQueryOfflineStore._escape_query_columns([timestamp_field])[0],
             date_partition_column=data_source.date_partition_column,
             quote_fields=False,
             cast_style=cast_style,
@@ -241,7 +242,7 @@ class BigQueryOfflineStore(OfflineStore):
         field_string = ", ".join(
             BigQueryOfflineStore._escape_query_columns(join_key_columns)
             + BigQueryOfflineStore._escape_query_columns(feature_name_columns)
-            + timestamp_fields
+            + BigQueryOfflineStore._escape_query_columns(timestamp_fields)
         )
         cast_style: Literal["date_func", "timestamp_func"] = (
             "date_func"
@@ -251,7 +252,7 @@ class BigQueryOfflineStore(OfflineStore):
         timestamp_filter = get_timestamp_filter_sql(
             start_date,
             end_date,
-            timestamp_field,
+            BigQueryOfflineStore._escape_query_columns([timestamp_field])[0],
             date_partition_column=data_source.date_partition_column,
             quote_fields=False,
             cast_style=cast_style,
@@ -536,7 +537,7 @@ class BigQueryOfflineStore(OfflineStore):
 
     @staticmethod
     def _escape_query_columns(columns: List[str]) -> List[str]:
-        return [f"`{x}`" for x in columns]
+        return [offline_utils.quote_sql_identifier(x, quote_char="`") for x in columns]
 
     @staticmethod
     def compute_monitoring_metrics(

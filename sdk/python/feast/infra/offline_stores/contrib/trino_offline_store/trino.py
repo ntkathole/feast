@@ -370,6 +370,13 @@ class TrinoOfflineStore(OfflineStore):
         assert isinstance(config.offline_store, TrinoOfflineStoreConfig)
         assert isinstance(data_source, TrinoSource)
 
+        offline_utils.assert_plain_pull_columns(
+            join_key_columns,
+            feature_name_columns,
+            timestamp_field,
+            created_timestamp_column,
+        )
+
         from_expression = data_source.get_table_query_string()
 
         partition_by_join_key_string = ", ".join(join_key_columns)
@@ -524,6 +531,14 @@ class TrinoOfflineStore(OfflineStore):
     ) -> RetrievalJob:
         assert isinstance(config.offline_store, TrinoOfflineStoreConfig)
         assert isinstance(data_source, TrinoSource)
+
+        offline_utils.assert_plain_pull_columns(
+            join_key_columns,
+            feature_name_columns,
+            timestamp_field,
+            created_timestamp_column,
+        )
+
         from_expression = data_source.get_table_query_string()
 
         client = _get_trino_client(config=config)

@@ -123,6 +123,13 @@ class SparkOfflineStore(OfflineStore):
         assert isinstance(config.offline_store, SparkOfflineStoreConfig)
         assert isinstance(data_source, SparkSource)
 
+        offline_utils.assert_plain_pull_columns(
+            join_key_columns,
+            feature_name_columns,
+            timestamp_field,
+            created_timestamp_column,
+        )
+
         warnings.warn(
             "The spark offline store is an experimental feature in alpha development. "
             "Some functionality may still be unstable so functionality can change in the future.",
@@ -452,6 +459,14 @@ class SparkOfflineStore(OfflineStore):
         source table and those column names are the values passed into this function.
         """
         assert isinstance(config.offline_store, SparkOfflineStoreConfig)
+
+        offline_utils.assert_plain_pull_columns(
+            join_key_columns,
+            feature_name_columns,
+            timestamp_field,
+            created_timestamp_column,
+        )
+
         warnings.warn(
             "The spark offline store is an experimental feature in alpha development. "
             "This API is unstable and it could and most probably will be changed in the future.",

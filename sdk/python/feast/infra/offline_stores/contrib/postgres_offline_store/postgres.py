@@ -105,21 +105,25 @@ class PostgreSQLOfflineStore(OfflineStore):
         # python/pandas/ray transforms signal this via get_column_info. Selecting
         # only join keys + timestamps would starve the UDF of input features.
         if not feature_name_columns:
-            distinct_on = ", ".join(f'a."{c}"' for c in join_key_columns) or (
-                f'a."{timestamp_field}"'
+
+            def _qa(col: str) -> str:
+                return f"a.{offline_utils.quote_sql_identifier(col)}"
+
+            distinct_on = ", ".join(_qa(c) for c in join_key_columns) or _qa(
+                timestamp_field
             )
-            order_by_parts = [f'a."{c}"' for c in join_key_columns] + [
-                f'a."{timestamp_field}" DESC'
+            order_by_parts = [_qa(c) for c in join_key_columns] + [
+                f"{_qa(timestamp_field)} DESC"
             ]
             if created_timestamp_column:
-                order_by_parts.append(f'a."{created_timestamp_column}" DESC')
+                order_by_parts.append(f"{_qa(created_timestamp_column)} DESC")
             order_by = ", ".join(order_by_parts)
             query = f"""
             SELECT DISTINCT ON ({distinct_on})
                 a.*
                 {f", {repr(DUMMY_ENTITY_VAL)} AS {DUMMY_ENTITY_ID}" if not join_key_columns else ""}
             FROM {from_expression} a
-            WHERE a."{timestamp_field}" BETWEEN '{start_date}'::timestamptz AND '{end_date}'::timestamptz
+            WHERE {_qa(timestamp_field)} BETWEEN '{start_date}'::timestamptz AND '{end_date}'::timestamptz
             ORDER BY {order_by}
             """
         else:
@@ -722,7 +726,10 @@ def _get_entity_df_event_timestamp_range(
 
 
 def _append_alias(field_names: List[str], alias: str) -> List[str]:
-    return [f'{alias}."{field_name}"' for field_name in field_names]
+    return [
+        f"{alias}.{offline_utils.quote_sql_identifier(field_name)}"
+        for field_name in field_names
+    ]
 
 
 def build_point_in_time_query(

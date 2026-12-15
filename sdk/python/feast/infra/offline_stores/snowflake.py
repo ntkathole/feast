@@ -202,7 +202,9 @@ class SnowflakeOfflineStore(OfflineStore):
             from_expression = f'"{config.offline_store.database}".{from_expression}'
 
         if join_key_columns:
-            partition_by_join_key_string = '"' + '", "'.join(join_key_columns) + '"'
+            partition_by_join_key_string = ", ".join(
+                offline_utils.quote_sql_identifier(c) for c in join_key_columns
+            )
             partition_by_join_key_string = (
                 "PARTITION BY " + partition_by_join_key_string
             )
@@ -213,24 +215,27 @@ class SnowflakeOfflineStore(OfflineStore):
         if created_timestamp_column:
             timestamp_columns.append(created_timestamp_column)
 
-        timestamp_desc_string = '"' + '" DESC, "'.join(timestamp_columns) + '" DESC'
-        field_string = (
-            '"'
-            + '", "'.join(join_key_columns + feature_name_columns + timestamp_columns)
-            + '"'
+        timestamp_desc_string = ", ".join(
+            f"{offline_utils.quote_sql_identifier(c)} DESC" for c in timestamp_columns
+        )
+        field_string = ", ".join(
+            offline_utils.quote_sql_identifier(c)
+            for c in join_key_columns + feature_name_columns + timestamp_columns
         )
 
         if config.offline_store.convert_timestamp_columns:
             select_fields = list(
                 map(
-                    lambda field_name: f'"{field_name}"',
+                    lambda field_name: offline_utils.quote_sql_identifier(field_name),
                     join_key_columns + feature_name_columns,
                 )
             )
             select_timestamps = list(
                 map(
                     lambda field_name: (
-                        f"TO_VARCHAR({field_name}, 'YYYY-MM-DD\"T\"HH24:MI:SS.FFTZH:TZM') AS {field_name}"
+                        f"TO_VARCHAR({offline_utils.quote_sql_identifier(field_name)}, "
+                        f"'YYYY-MM-DD\"T\"HH24:MI:SS.FFTZH:TZM') AS "
+                        f"{offline_utils.quote_sql_identifier(field_name)}"
                     ),
                     timestamp_columns,
                 )
@@ -239,7 +244,7 @@ class SnowflakeOfflineStore(OfflineStore):
         else:
             select_fields = list(
                 map(
-                    lambda field_name: f'"{field_name}"',
+                    lambda field_name: offline_utils.quote_sql_identifier(field_name),
                     join_key_columns + feature_name_columns + timestamp_columns,
                 )
             )
@@ -295,10 +300,9 @@ class SnowflakeOfflineStore(OfflineStore):
         timestamp_fields = [timestamp_field]
         if created_timestamp_column:
             timestamp_fields.append(created_timestamp_column)
-        field_string = (
-            '"'
-            + '", "'.join(join_key_columns + feature_name_columns + timestamp_fields)
-            + '"'
+        field_string = ", ".join(
+            offline_utils.quote_sql_identifier(c)
+            for c in join_key_columns + feature_name_columns + timestamp_fields
         )
 
         with GetSnowflakeConnection(config.offline_store) as conn:

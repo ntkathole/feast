@@ -20,6 +20,7 @@ from feast.infra.offline_stores.remote import (
 )
 from feast.offline_server import (
     OfflineServer,
+    _assert_historical_features_authorized,
     _configure_grpc_fips,
     _is_fips_enabled,
     _resolve_authorized_data_source,
@@ -225,8 +226,40 @@ def test_resolve_authorized_data_source_prefers_registry():
     assert client_proto not in mock_assert.call_args.args
 
 
-def test_resolve_authorized_data_source_falls_back_when_unregistered():
-    """An unregistered data source falls back to the client proto, still authorized."""
+def test_resolve_authorized_data_source_falls_back_for_admin_when_unregistered():
+    """An unregistered source falls back to the client proto for an admin caller.
+
+    The fallback requires the admin-level project UPDATE permission in addition
+    to READ_OFFLINE on the resolved source.
+    """
+    client_proto = MagicMock(name="client_proto_data_source")
+    client_proto.name = "unregistered_source"
+
+    store = MagicMock()
+    store.get_data_source.side_effect = DataSourceObjectNotFoundException(
+        "unregistered_source"
+    )
+    project_obj = store.registry.get_project.return_value
+
+    command = {"data_source_proto": "{}"}
+
+    with (
+        patch.object(
+            OfflineServer,
+            "_extract_data_source_from_command",
+            return_value=client_proto,
+        ),
+        patch("feast.offline_server.assert_permissions") as mock_assert,
+    ):
+        resolved = _resolve_authorized_data_source(store, command)
+
+    assertpy.assert_that(resolved).is_equal_to(client_proto)
+    mock_assert.assert_any_call(resource=project_obj, actions=[AuthzedAction.UPDATE])
+    mock_assert.assert_any_call(client_proto, actions=[AuthzedAction.READ_OFFLINE])
+
+
+def test_resolve_authorized_data_source_rejects_unregistered_for_non_admin():
+    """An unregistered source is rejected when the admin UPDATE check fails."""
     client_proto = MagicMock(name="client_proto_data_source")
     client_proto.name = "unregistered_source"
 
@@ -243,12 +276,41 @@ def test_resolve_authorized_data_source_falls_back_when_unregistered():
             "_extract_data_source_from_command",
             return_value=client_proto,
         ),
-        patch("feast.offline_server.assert_permissions") as mock_assert,
+        patch(
+            "feast.offline_server.assert_permissions",
+            side_effect=FeastPermissionError("denied"),
+        ),
     ):
-        resolved = _resolve_authorized_data_source(store, command)
+        with pytest.raises(FeastPermissionError):
+            _resolve_authorized_data_source(store, command)
 
-    assertpy.assert_that(resolved).is_equal_to(client_proto)
-    assertpy.assert_that(mock_assert.call_args.args[0]).is_equal_to(client_proto)
+
+def test_assert_historical_features_authorized_rejects_non_plain_entity_df_columns():
+    """A DataFrame entity_df with a non-plain column name is rejected."""
+    import pandas as pd
+
+    store = MagicMock()
+    entity_df = pd.DataFrame(
+        {
+            "event_timestamp": [],
+            'amount", (SELECT 1) AS "leak': [],
+        }
+    )
+
+    with patch("feast.offline_server.assert_permissions"):
+        with pytest.raises(ValueError):
+            _assert_historical_features_authorized(store, "test", [], entity_df)
+
+
+def test_assert_historical_features_authorized_allows_plain_entity_df_columns():
+    """A DataFrame entity_df with ordinary column names is accepted."""
+    import pandas as pd
+
+    store = MagicMock()
+    entity_df = pd.DataFrame({"driver_id": [], "event_timestamp": []})
+
+    with patch("feast.offline_server.assert_permissions"):
+        _assert_historical_features_authorized(store, "test", [], entity_df)
 
 
 def test_is_fips_enabled_returns_true():

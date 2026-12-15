@@ -141,6 +141,13 @@ class RedshiftOfflineStore(OfflineStore):
         assert isinstance(data_source, RedshiftSource)
         assert isinstance(config.offline_store, RedshiftOfflineStoreConfig)
 
+        offline_utils.assert_plain_pull_columns(
+            join_key_columns,
+            feature_name_columns,
+            timestamp_field,
+            created_timestamp_column,
+        )
+
         from_expression = data_source.get_table_query_string()
 
         partition_by_join_key_string = ", ".join(join_key_columns)
@@ -198,6 +205,14 @@ class RedshiftOfflineStore(OfflineStore):
     ) -> RetrievalJob:
         assert isinstance(config.offline_store, RedshiftOfflineStoreConfig)
         assert isinstance(data_source, RedshiftSource)
+
+        offline_utils.assert_plain_pull_columns(
+            join_key_columns,
+            feature_name_columns,
+            timestamp_field,
+            created_timestamp_column,
+        )
+
         from_expression = data_source.get_table_query_string()
 
         timestamp_fields = [timestamp_field]

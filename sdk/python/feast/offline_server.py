@@ -57,6 +57,9 @@ from feast.errors import (  # noqa: E402
 from feast.feature_logging import FeatureServiceLoggingSource  # noqa: E402
 from feast.feature_view import DUMMY_ENTITY_NAME  # noqa: E402
 from feast.infra.offline_stores.offline_utils import (  # noqa: E402
+    assert_plain_identifier,
+    assert_safe_column_name,
+    assert_safe_column_names,
     get_offline_store_from_config,
 )
 from feast.permissions.action import AuthzedAction  # noqa: E402
@@ -128,13 +131,27 @@ def _assert_historical_features_authorized(
             )
         project_obj = store.registry.get_project(name=project, allow_cache=True)
         assert_permissions(resource=project_obj, actions=[AuthzedAction.UPDATE])
+    elif entity_df is not None:
+        columns = getattr(entity_df, "columns", None)
+        if columns is not None:
+            for column in columns:
+                assert_plain_identifier(column, context="entity_df column")
 
 
 def _resolve_authorized_data_source(store: FeatureStore, command: dict) -> DataSource:
+    """Resolve the data source for a command, preferring the registry.
+
+    A registered source is authorized with ``READ_OFFLINE``. A source that is
+    not in the registry is taken from the client-supplied proto and carries the
+    client's own table/query, so it additionally requires an admin-level
+    (project ``UPDATE``) permission -- the same level needed to register it.
+    """
     requested = OfflineServer._extract_data_source_from_command(command)
     try:
         data_source = store.get_data_source(requested.name)
     except DataSourceObjectNotFoundException:
+        project_obj = store.registry.get_project(name=store.project, allow_cache=True)
+        assert_permissions(resource=project_obj, actions=[AuthzedAction.UPDATE])
         data_source = requested
     assert_permissions(data_source, actions=[AuthzedAction.READ_OFFLINE])
     return data_source
@@ -548,6 +565,7 @@ class OfflineServer(fl.FlightServerBase):
         assert "timestamp_field" in command, "timestamp_field is a mandatory parameter"
         assert "start_date" in command, "start_date is a mandatory parameter"
         assert "end_date" in command, "end_date is a mandatory parameter"
+        self._validate_column_identifiers(command)
 
     def pull_all_from_table_or_query(self, command: dict):
         self._validate_pull_all_from_table_or_query_parameters(command)
@@ -580,6 +598,31 @@ class OfflineServer(fl.FlightServerBase):
         assert "timestamp_field" in command, "timestamp_field is a mandatory parameter"
         assert "start_date" in command, "start_date is a mandatory parameter"
         assert "end_date" in command, "end_date is a mandatory parameter"
+        self._validate_column_identifiers(command)
+
+    @staticmethod
+    def _validate_column_identifiers(command: dict) -> None:
+        """Validate client-supplied column names before use.
+
+        ``join_key_columns``, ``feature_name_columns``, ``timestamp_field`` and
+        ``created_timestamp_column`` are forwarded to the offline store and
+        interpolated into SQL. The offline stores also quote/validate these at
+        their query-building sinks; this boundary check rejects names that
+        contain SQL metacharacters before they reach any store.
+        """
+        assert_safe_column_names(
+            command.get("join_key_columns"), context="join_key_columns"
+        )
+        assert_safe_column_names(
+            command.get("feature_name_columns"), context="feature_name_columns"
+        )
+        assert_safe_column_name(
+            command.get("timestamp_field"), context="timestamp_field"
+        )
+        assert_safe_column_name(
+            command.get("created_timestamp_column"),
+            context="created_timestamp_column",
+        )
 
     def pull_latest_from_table_or_query(self, command: dict):
         self._validate_pull_latest_from_table_or_query_parameters(command)

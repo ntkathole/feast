@@ -192,7 +192,7 @@ class ClickhouseOfflineStore(OfflineStore):
                 SELECT {a_field_string},
                 ROW_NUMBER() OVER({partition_by_join_key_string} ORDER BY {timestamp_desc_string}) AS _feast_row
                 FROM {from_expression} a
-                WHERE a."{timestamp_field}"
+                WHERE a.{offline_utils.quote_sql_identifier(timestamp_field)}
                     BETWEEN toDateTime64('{start_date.replace(tzinfo=None)!s}', 6, '{start_date.tzinfo!s}')
                     AND toDateTime64('{end_date.replace(tzinfo=None)!s}', 6, '{end_date.tzinfo!s}')
             ) b
@@ -228,13 +228,14 @@ class ClickhouseOfflineStore(OfflineStore):
             timestamp_fields.append(created_timestamp_column)
 
         field_string = ", ".join(
-            join_key_columns + feature_name_columns + timestamp_fields
+            offline_utils.quote_sql_identifier(c)
+            for c in join_key_columns + feature_name_columns + timestamp_fields
         )
 
         query = f"""
             SELECT {field_string}
             FROM {from_expression}
-            WHERE {timestamp_field} BETWEEN parseDateTimeBestEffort('{start_date}') AND parseDateTimeBestEffort('{end_date}')
+            WHERE {offline_utils.quote_sql_identifier(timestamp_field)} BETWEEN parseDateTimeBestEffort('{start_date}') AND parseDateTimeBestEffort('{end_date}')
         """
 
         return ClickhouseRetrievalJob(
@@ -462,7 +463,10 @@ def _arrow_to_ch_timestamp_type(t_str: str) -> str:
 
 
 def _append_alias(field_names: List[str], alias: str) -> List[str]:
-    return [f'{alias}."{field_name}"' for field_name in field_names]
+    return [
+        f"{alias}.{offline_utils.quote_sql_identifier(field_name)}"
+        for field_name in field_names
+    ]
 
 
 MULTIPLE_FEATURE_VIEW_POINT_IN_TIME_JOIN = """
